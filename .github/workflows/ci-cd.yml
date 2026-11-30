@@ -76,6 +76,14 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npx prisma generate
+      # Сид в Docker-образе компилируется tsc строго (backend/Dockerfile), а
+      # `npm run db:seed` ниже идёт с --transpile-only и ошибок типов не видит.
+      # 30.11.2026 ошибка типа в seed.ts прошла CI и сорвала сборку на сервере.
+      - name: Сид компилируется, как в Docker
+        run: >-
+          npx tsc prisma/seed.ts --noEmit
+          --module commonjs --target ES2022
+          --esModuleInterop --resolveJsonModule --skipLibCheck
       # Тот же путь, что в проде (docker-entrypoint.sh): миграции применяются
       # с нуля. Ловит расхождение schema.prisma ↔ migrations до деплоя.
       - run: npx prisma migrate deploy
