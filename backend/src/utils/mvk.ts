@@ -39,7 +39,10 @@ export function mvkIssues(device: string, surveyData: unknown): string[] {
   if (capacity == null || capacity <= 0) issues.push('Укажите производительность станции для проверки расходомера МВК')
   const meter = capacity != null && capacity > 200
   if ((mvkNumber(form.napKol) ?? 0) < 1 || (mvkNumber(form.podvKol) ?? 0) < 1) issues.push('МВК: укажите хотя бы один подводящий и один напорный патрубок')
-  if (meter && form.rashodomer !== true) issues.push('При производительности больше 200 м³/сут обязателен электромагнитный расходомер')
+  // Расходомер по ТТ МВК от 200 м³/сут нужен, но может стоять в отдельной
+  // камере, а не в корпусе НС: выпуск КП без него не блокируется (замечания
+  // экспертов 2026-11-27). Включён в ОЛ — обязан быть и в расчёте.
+  const meterInStation = meter && form.rashodomer === true
 
   const components = arr(tree.sections).flatMap((s) => obj(s).enabled === false ? [] : arr(obj(s).components))
     .map(obj).filter((c) => c.enabled !== false)
@@ -48,10 +51,12 @@ export function mvkIssues(device: string, surveyData: unknown): string[] {
   const need = (slot: string, pattern: RegExp, label: string, qty = 1) => {
     if (!has(slot, (r) => pattern.test(r.name ?? ''), qty)) issues.push(`В расчёте отсутствует или выключен обязательный узел: ${label}`)
   }
-  need('kns.vent#vent', /Приточно-вытяжная.*механическим.*нержавеющей/, 'механическая вентиляция из нержавеющей стали')
-  need('kns.mvkService#platform', /Площадка обслуживания/, 'площадка обслуживания')
-  need('kns.mvkService#hatches', /люки.*нержавеющей/, 'откидывающиеся люки из нержавеющей стали')
-  need('kns.mvkService#interceptor', /Перехватывающее/, 'перехватывающее устройство')
+  // С 2026-11-28 это материалы и работы по листу КНС, а не комплекты:
+  // узел есть, если в нём живы его работы (вентиляция — вентиляторы).
+  need('kns.vent#vent', /Вентилятор осевой/, 'механическая вентиляция из нержавеющей стали')
+  need('kns.mvkService#platform', /Монтаж площадки/, 'площадка обслуживания')
+  need('kns.mvkService#hatches', /откидывающихся люков/, 'откидывающиеся люки из нержавеющей стали')
+  need('kns.mvkService#interceptor', /перехватывающего устройства/, 'перехватывающее устройство')
   need('kns.basket#0', /Лист нержавеющий перфорированный/, 'корзина из нержавеющей стали', 0)
   need('kns.automation#0', /пуск плавный/, 'ШУ с плавным пуском')
   need('kns.automation#1', /Датчик давления общепромышленного/, 'датчик давления', mvkNumber(form.napKol) ?? 1)
@@ -59,6 +64,6 @@ export function mvkIssues(device: string, surveyData: unknown): string[] {
   need('kns.automation#2', /Труба ПЭ.*110/, 'футляр датчика уровня до 0.000', (mvkNumber(obj(data.derived).npodzMm) ?? 0) / 1000)
   need('kns.pressurePipe#emergency', /Гайка пожарная ГМ/, 'Рот-гайка аварийного трубопровода')
   need('kns.valves#0', /Задвижка шиберная.*удлиненным штоком/, 'шиберная задвижка со штоком до 0.000', Math.max(1, mvkNumber(form.podvKol) ?? 1))
-  if (meter) need('kns.automation#3', /Расходомер электромагнитный/, 'электромагнитный расходомер', mvkNumber(form.napKol) ?? 1)
+  if (meterInStation) need('kns.automation#3', /Расходомер электромагнитный/, 'электромагнитный расходомер', mvkNumber(form.napKol) ?? 1)
   return issues
 }

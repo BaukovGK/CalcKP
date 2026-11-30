@@ -265,6 +265,15 @@ function knsDraft(survey: unknown, extras: ProductExtras): ProductDraft {
     )
   }
 
+  // Взмучивание и резиновые компенсаторы — флажки ОЛ (по ТТ ГУП «Мосводосток»
+  // обязательны, п. 1.17 и 1.34; замечания экспертов 2026-11-27).
+  if (bool(form, 'vzmuch')) {
+    push(kit, 'Трубопровод взмучивания DN50 из нержавеющей стали с задвижкой', count(form, 'napKol'), KOMPL)
+  }
+  if (bool(form, 'kompensatory') && count(form, 'napKol') > 0) {
+    push(kit, `Компенсатор резиновый фланцевый (гибкая вставка) на напорном трубопроводе${napDn != null ? ` DN ${mm(napDn)}` : ''}`, count(form, 'napKol'))
+  }
+
   const pumps = count(form, 'nRab') + count(form, 'nRez') + count(form, 'nZap')
   if (pumps > 0) {
     const model = str(derived, 'pumpModel') ?? str(form, 'marka')

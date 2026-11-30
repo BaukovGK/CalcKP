@@ -177,6 +177,8 @@ const DEMO_USERS: SeedUser[] = [
   { email: 'manager@ntt.local', name: 'Менеджер', position: 'Менеджер коммерческого отдела', role: 'MANAGER', password: 'manager123' },
   { email: 'engineer@ntt.local', name: 'Инженер', position: 'Инженер-конструктор', role: 'ENGINEER', password: 'engineer123' },
   { email: 'technolog@ntt.local', name: 'Технолог', position: 'Технолог', role: 'TECHNOLOG', password: 'technolog123' },
+  // Закупщик: заявки на закупку по расчётам.
+  { email: 'buyer@ntt.local', name: 'Закупщик', position: 'Специалист отдела закупок', role: 'BUYER', password: 'buyer123' },
   // Наблюдатель: просмотр расчётов без правки (вкладка «Расчёт» в Битрикс24).
   { email: 'viewer@ntt.local', name: 'Наблюдатель', role: 'VIEWER', password: 'viewer123' },
 ]

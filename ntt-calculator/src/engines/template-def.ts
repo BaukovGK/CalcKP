@@ -30,6 +30,7 @@ import { materializeNode, type CatalogNode, type NodeDefBody, type NodeParamValu
 import { BUILTIN_TEMPLATES, builtinNode, builtinNodesOf, type DeviceSurvey } from './code-nodes'
 import { builtinRevision } from './builtin-revisions'
 import { applyMvkParams } from './mvk'
+import { applyMvsParams } from './mvs'
 import { ratesFromPrices } from './economics'
 import { recordingContext, type RefsUsed } from './refs-used'
 import { computeEmkGeometry, computeKolGeometry } from './survey-emk-kol'
@@ -330,7 +331,17 @@ function materializeRef(
  * неотличимое от прежнего.
  */
 export function materializeTemplate(baseCtx: MaterializeContext, env: DeviceEnv, template: ProductTemplate): CalcTree {
-  if (env.device === 'KNS') env = { device: 'KNS', survey: applyMvkParams(env.survey) }
+  if (env.device === 'KNS') env = { device: 'KNS', survey: applyMvkParams(applyMvsParams(env.survey)) }
+  if (env.device === 'KNS' && env.survey.mvs) {
+    // Обязательные узлы МВС включаются и в опубликованные шаблоны.
+    const required = ['kns.basket', 'kns.insulation', 'kns.stirring', 'kns.compensators', 'kns.automation']
+    const present = new Set(template.body.sections.flatMap((s) => s.nodes.flatMap((n) => n.kind === 'builtin' ? [n.ref] : [])))
+    const missing = required.filter((ref) => !present.has(ref))
+    if (missing.length) template = { ...template, body: { sections: [
+      ...template.body.sections,
+      { title: 'Обязательная комплектация МВС', nodes: missing.map((ref) => ({ kind: 'builtin' as const, ref })) },
+    ] } }
+  }
   if (env.device === 'KNS' && env.survey.mvk) {
     // Обязательные узлы МВК включаются и в опубликованные шаблоны.
     const required = ['kns.basket', 'kns.vent', 'kns.mvkService', 'kns.pressurePipe', 'kns.valves', 'kns.automation']

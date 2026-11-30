@@ -61,6 +61,8 @@ export interface PumpSelectionResult {
   /** Расход на ОДИН насос, м³/ч — именно он сравнивался с каталогом. */
   flowPerPumpM3h: number
   requiredHeadM: number
+  /** Производительность выбранного насоса при требуемом напоре, м³/ч; `null` — без кривой. */
+  pumpFlowAtHeadM3h?: number | null
   /** Окно запаса по напору, применённое при отборе, м. */
   headMarginBandM: { min: number; max: number }
   /** Все подходящие модели в порядке предпочтения, включая выбранную первой. */

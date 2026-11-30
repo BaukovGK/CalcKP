@@ -51,6 +51,8 @@ import {
 } from './pressure-pipe-kit'
 import {
   checkValveCount,
+  emergencyLineDn,
+  mvkPressureGateMin,
   floatSwitchCount,
   gateValveCount,
   pipeGradeName,
@@ -62,6 +64,7 @@ import type { Category, EngineRow, PriceBinding, RowKind } from './types'
 import type { CatalogNode } from './node-def'
 import type { ProductTemplate } from './template-def'
 import type { BasketDevice } from './basket-grinder'
+import { ventAirflowM3h, ventFanRow, ventFilterRow } from './mvk-equipment'
 import {
   buildAutomation,
   buildServiceEquipment,
@@ -86,6 +89,18 @@ export interface KnsSurveyParams {
    * (та же труба плюс две нитки ровинга). На массу и габариты не влияет.
    */
   mvk?: boolean
+  /** Объект по ТТ ГУП «Мосводосток» (`engines/mvs.ts`). */
+  mvs?: boolean
+  /** Трубопровод взмучивания — по одному на напорный трубопровод. */
+  stirringPipeline?: boolean
+  /** Фланцевые резиновые компенсаторы на напорных трубопроводах. */
+  rubberCompensators?: boolean
+  /** Площадок обслуживания по ТТ МВК; пусто — одна (образец ОЛ3487). */
+  platformCount?: number
+  /** ДУ автоматической трубной муфты (выход насоса), мм — от него Ø направляющих. */
+  atmDn?: number | null
+  /** Тип НС из ОЛ: у канализационной вентиляция с вентилятором и угольным фильтром. */
+  nsType?: string | null
   /** Производительность всей станции, м³/сут (порог расходомера МВК). */
   capacityM3day?: number
 
@@ -433,12 +448,29 @@ export interface MaterializeContext {
 /**
  * Толщина защитного слоя ламинации теплоизоляции, мм.
  *
- * У КНС — 5 мм, у ёмкости и колодца — 4 мм (листы ЕМК и колодца: 0,004·1850;
- * у КНС в листе строка названа «4 мм», а считается 0,005). В прайсе это две разные
- * позиции, и толщина входит в наименование, поэтому константа задаётся здесь,
- * а не в формуле: она нужна и для массы, и для ключа поиска цены.
+ * 4 мм — как у ёмкости и колодца (листы ЕМК и колодца: 0,004·1850). Лист КНС
+ * считал 0,005, хотя строку называл «4 мм»; замечания эксперта 2026-11-27
+ * (раздел «Материальный расчёт», п. в) закрепили 4 мм: перекрытие с утеплением —
+ * сэндвич «4 мм защитный слой + 20 мм теплоизоляция + 6 мм стеклокомпозит».
+ * В прайсе две позиции, толщина входит в наименование, поэтому константа
+ * задаётся здесь: она нужна и для массы, и для ключа поиска цены.
  */
-const INSULATION_LAYER_MM = 5
+const INSULATION_LAYER_MM = 4
+
+/**
+ * Толщина стеклокомпозитного перекрытия КНС, мм (замечания эксперта
+ * 2026-11-27): с теплоизоляцией — 6 (сэндвич 4 + 20 + 6), без неё — 10.
+ */
+export function knsSlabThicknessMm(insulationEnabled: boolean): number {
+  return insulationEnabled ? 6 : 10
+}
+
+/**
+ * Порог массы трубы корпуса, кг: до него корпус делается одной трубой и
+ * ламинационный стык частей не нужен (замечания эксперта 2026-11-27,
+ * «Материальный расчёт», п. а).
+ */
+export const SHELL_JOINT_FROM_KG = 8000
 
 /** Высота станции, м: подземная часть плюс возвышение над землёй (`H5` листа). */
 export function stationHeightM(s: Pick<KnsSurveyParams, 'depthMm' | 'elevationMm'>): number {
@@ -846,6 +878,10 @@ export function buildKnsShell(ctx: MaterializeContext, s: KnsSurveyParams): Calc
   // эталоне (строка 21: «*ламин*» → 1).
   if (s.pipeExecution === 'частями') {
     const jointMass = ctx.jointLayerMassOf?.(s.dn) ?? null
+    // Стык нужен, только если труба корпуса тяжелее 8 т. Легче — корпус
+    // делается одной трубой: блок остаётся «призраком», его можно включить.
+    const shellKg = kgPerM == null ? null : kgPerM * lengthM
+    const jointNeeded = shellKg == null || shellKg > SHELL_JOINT_FROM_KG
     const segmentRows: CalcRowNode[] = []
 
     for (const n of [2, 3]) {
@@ -879,8 +915,9 @@ export function buildKnsShell(ctx: MaterializeContext, s: KnsSurveyParams): Calc
     components.push({
       id: nextId('c'),
       nodeCode: 'A1',
+      // Заголовок постоянный: по нему узнаётся роль узла (component-key).
       title: 'Труба частями: сегменты и стыки',
-      enabled: true,
+      ...surveyToggled(jointNeeded),
       rows: [
         ...segmentRows,
         ...operationWithFot(ctx, {
@@ -890,9 +927,12 @@ export function buildKnsShell(ctx: MaterializeContext, s: KnsSurveyParams): Calc
           qtyCalc: jointMass,
           fotK: FOT_K_MANUAL,
           note:
-            jointMass == null
+            (jointMass == null
               ? `Мс для Dу ${s.dn} нет в справочнике — введите вручную`
-              : `Мс из справочника f(Dу ${s.dn}) = ${jointMass} кг`,
+              : `Мс из справочника f(Dу ${s.dn}) = ${jointMass} кг`) +
+            (jointNeeded
+              ? ''
+              : ` · узел выключен: масса трубы ${fmtNum(shellKg! / 1000, 1)} т ≤ ${SHELL_JOINT_FROM_KG / 1000} т — корпус одной трубой, стык не нужен`),
         }),
       ],
     })
@@ -927,8 +967,47 @@ export function buildKnsBottom(ctx: MaterializeContext, s: Pick<KnsSurveyParams,
         }),
       ],
     },
+    {
+      // Фальшпол с отверстиями под заливку бетона (лист КНС, строки 50–55,
+      // во всех образцах «Да»): труба ПВХ Ду160 — 1 м, масса деталей
+      // вписана руками — 50 кг у ОЛ3487 и ОЛ3462, 70 у «Бирюлевской», 114 у
+      // ОЛ3429; ламинирование — 3/10 массы.
+      id: nextId('c'),
+      nodeCode: 'A2',
+      title: 'Фальшпол с трубами ПВХ для заливки бетона',
+      enabled: true,
+      rows: [
+        makeRow(ctx, {
+          kind: 'МАТЕРИАЛ',
+          category: 'Детали труб_да ПЭ ПВХ PPR',
+          name: 'Труба ПВХ Ду160 оранжевая (наружная)',
+          unit: 'м',
+          qtyCalc: 1,
+          note: 'ƒ 1 м — отверстия для заливки бетона, по листу КНС',
+        }),
+        ...operationWithFot(ctx, {
+          category: 'Собственное производство',
+          name: 'Механическая формовка деталей фальшпола',
+          unit: 'кг',
+          qtyCalc: FALSE_FLOOR_KG,
+          fotK: FOT_K_MECH,
+          note: `ƒ ${FALSE_FLOOR_KG} кг — образец ОЛ3487; в образцах 50–114 кг, у «восьмёрки» 462,5 — уточните по компоновке`,
+        }),
+        ...operationWithFot(ctx, {
+          category: 'Собственное производство',
+          name: 'Ламинирование фальшпола к корпусу',
+          unit: 'кг',
+          qtyCalc: laminationMassKg(FALSE_FLOOR_KG),
+          fotK: FOT_K_LAMIN,
+          note: 'ƒ масса деталей × 3/10',
+        }),
+      ],
+    },
   ]
 }
+
+/** Масса деталей фальшпола по умолчанию, кг — образец ОЛ3487 (лист КНС, H52). */
+export const FALSE_FLOOR_KG = 50
 
 /**
  * A5 — патрубки КНС: подводящие и напорные, каждый со своей гильзой
@@ -995,13 +1074,16 @@ const FLANGE_NOZZLE_WALL_M = 0.005
  */
 export function buildKnsInletFlange(
   ctx: MaterializeContext,
-  s: Pick<KnsSurveyParams, 'inletDn' | 'inletCount'>,
+  s: Pick<KnsSurveyParams, 'inletDn' | 'inletCount' | 'gatesInletManual'>,
 ): CalcComponent[] {
   // Номинал диктует подводящий патрубок: течение там безнапорное, но задвижка
   // всегда идёт с номинальным PN в наименовании. Масса ручной формовки фланца
   // и Мф ламинирования берутся из норм листа «Для расчетов» по DN, а не по
   // диаметру гильзы: формуется фланец под арматуру (строки 35 и 37).
-  const n = s.inletCount
+  // Патрубок — под задвижку: нет задвижки (ручное количество в ОЛ меньше
+  // числа подводящих, вплоть до 0) — нет и патрубка (замечания эксперта
+  // 2026-11-27, «Материальный расчёт», п. б).
+  const n = Math.min(s.inletCount, s.gatesInletManual ?? s.inletCount)
   if (n <= 0) return []
   const dn = s.inletDn
   const sleeve = sleeveDiameter(dn)
@@ -1281,6 +1363,14 @@ export function buildLadder(
 /** Рама перекрытия ставится от этого DN (лист КНС, строка 145: `IF(F140<1200;0;…)`). */
 export const SLAB_FRAME_FROM_DN = 1200
 
+/**
+ * Профиль рамы перекрытия, м: таблично по DN, как вписано в образцах листа
+ * КНС — 8 м у DN 2500 (ОЛ3462), 10 м у DN 3000 (ОЛ3487, «Бирюлевская»).
+ */
+export function slabFrameProfileM(dn: number): number {
+  return dn >= 3000 ? 10 : 8
+}
+
 /** Типовой люк в перекрытии, Ø мм — когда ОЛ не задаёт ни горловины, ни шахты. */
 export const TYPICAL_HATCH_MM = 800
 
@@ -1379,8 +1469,8 @@ export function buildSlab(ctx: MaterializeContext, s: SlabParams): CalcComponent
                 category: 'Металлопрокат',
                 name: 'Труба 60х30х2мм 12Х18Н10Т ГОСТ 8639-82',
                 unit: 'м',
-                qtyCalc: null,
-                note: 'Метраж по компоновке рамы — в образце эталона 10 м',
+                qtyCalc: slabFrameProfileM(s.dn),
+                note: `ƒ по образцам листа КНС: DN ${s.dn} ${s.dn >= 3000 ? '≥ 3000 → 10 м (ОЛ3487, «Бирюлевская»)' : '< 3000 → 8 м (ОЛ3462)'} — уточните по компоновке`,
               }),
               work(ctx, 'Изготовление рамы перекрытия из профильной трубы', frame.make, `ƒ ${threshold} → ${frame.make} чел.ч`),
               work(
@@ -1476,6 +1566,21 @@ export function buildVent(ctx: MaterializeContext, s: { enabled?: boolean; count
       ],
     },
   ]
+}
+
+/**
+ * C1 у КНС без ТТ МВК — стояк ПЭ Ду110 (`buildVent`); у канализационной
+ * (хоз.-бытовой) станции к нему — осевой вентилятор и угольный фильтр по
+ * расходу воздуха пятикратного обмена (замечания экспертов 2026-11-27; лист
+ * КНС, строки 265–266: фильтр и вентилятор «до 250 м³/ч»).
+ */
+export function buildKnsVent(ctx: MaterializeContext, s: KnsSurveyParams): CalcComponent[] {
+  const base = buildVent(ctx)
+  if (s.nsType && s.nsType !== 'Канализационная') return base
+  const air = ventAirflowM3h(s.dn, s.depthMm)
+  const note = `ƒ расход воздуха π·(DN/2)²·Нподз·5 = ${fmtNum(air, 0)} м³/ч — хоз.-бытовые стоки`
+  base[0]!.rows.push(ventFilterRow(ctx, air, note), ventFanRow(ctx, air, 1, note))
+  return base
 }
 
 // ─── Раздел 5: Напорный трубопровод (C2) ────────────────────────────────────
@@ -1595,6 +1700,10 @@ export function buildPressurePipe(
     // него не зависит: муфта приваривается к трубопроводу, наружу торчит
     // только ответная часть, и её размером определяется, чем подключатся.
     const gm = s.emergencyCouplingGm ?? DEFAULT_COUPLING_GM
+    // DN линии — как у напорного, но не больше Рот-гайки (замечания 2026-11-27).
+    const eDn = emergencyLineDn(s.outletDn, gm)
+    const eKit = PRESSURE_PIPE_KITS[eDn] ?? null
+    const eDnNote = eDn < s.outletDn ? ` · DN${eDn}: не больше Рот-гайки ГМ${gm} (напорный DN${s.outletDn})` : ''
     const nut = couplingItem(gm)
     const nozzle = COUPLING_NOZZLES[gm] ?? null
 
@@ -1616,7 +1725,7 @@ export function buildPressurePipe(
         note: nozzle
           ? 'ƒ один на станцию, приваривается к трубе аварийной линии'
           : `Резьба под ГМ${gm} в прайсе не указана — подберите патрубок из каталога: ` +
-            `резьба под муфту, приваривается к трубе аварийной линии DN${s.outletDn}`,
+            `резьба под муфту, приваривается к трубе аварийной линии DN${eDn}`,
       }),
     ]
 
@@ -1624,18 +1733,18 @@ export function buildPressurePipe(
       makeRow(ctx, {
         kind: 'МАТЕРИАЛ',
         category: 'Запорная арматура',
-        name: `Клапан обратный фланцевый с мягким уплотнением и наклонным седлом DN${s.outletDn} PN10/16`,
+        name: `Клапан обратный фланцевый с мягким уплотнением и наклонным седлом DN${eDn} PN10/16`,
         unit: 'шт',
         qtyCalc: 1,
-        note: 'ƒ один на аварийную линию',
+        note: 'ƒ один на аварийную линию' + eDnNote,
       }),
       makeRow(ctx, {
         kind: 'МАТЕРИАЛ',
         category: 'Запорная арматура',
-        name: `Задвижка чугунная клиновая металл/металл DN${s.outletDn} PN10/16 клин бронза`,
+        name: `Задвижка чугунная клиновая металл/металл DN${eDn} PN10/16 клин бронза`,
         unit: 'шт',
         qtyCalc: 1,
-        note: 'ƒ одна на аварийную линию',
+        note: 'ƒ одна на аварийную линию' + eDnNote,
       }),
       // Монтаж — по норме раздела 7 эталона: 1 чел.ч на задвижку и клапан.
       // Здесь, а не в разделе 7: работы следуют за своей арматурой и
@@ -1644,13 +1753,13 @@ export function buildPressurePipe(
       work(ctx, STATION_WORKS.checkValveMount, 1, 'ƒ 1 чел.ч на клапан аварийной линии'),
     )
 
-    if (kit) {
+    if (eKit) {
       emergencyRows.push(
         makeRow(ctx, {
           kind: 'МАТЕРИАЛ',
-          category: kit.freeFlange.category,
-          name: kit.freeFlange.name,
-          unit: kit.freeFlange.unit,
+          category: eKit.freeFlange.category,
+          name: eKit.freeFlange.name,
+          unit: eKit.freeFlange.unit,
           qtyCalc: 2,
           note: 'ƒ два фланца на аварийную линию',
         }),
@@ -1854,14 +1963,18 @@ export function buildKnsValves(ctx: MaterializeContext, s: KnsSurveyParams): Cal
   const pumps = s.pumpsWorking + s.pumpsReserve
   const W = STATION_WORKS
   const gatesCalc = gateValveCount(s.inletCount)
-  const pressureGatesCalc = pressureGateValveCount(s.pumpsWorking, s.pumpsReserve, s.outletCount)
+  const pressureGatesCalc = pressureGateValveCount(s.pumpsWorking, s.pumpsReserve, s.outletCount, { mvk: s.mvk })
+  const pressureBase = s.pumpsWorking + s.pumpsReserve + s.outletCount
   const checkValvesCalc = checkValveCount(s.pumpsWorking, s.pumpsReserve)
 
   const gates = fromSurvey(gatesCalc, s.gatesInletManual, `ƒ = по задвижке на подводящий (${s.inletCount}) — есть всегда`)
   const pressureGates = fromSurvey(
     pressureGatesCalc,
     s.gatesPressureManual,
-    `ƒ = насосов (${pumps}) + отводящих (${s.outletCount}) = ${pressureGatesCalc} шт`,
+    pressureGatesCalc > pressureBase
+      ? `ƒ ТТ МВК: на напорной стороне не меньше ${mvkPressureGateMin(s.pumpsWorking)} (с задвижками коллектора) → ${pressureGatesCalc} шт ` +
+          `(по схеме насосов ${pumps} + отводящих ${s.outletCount} = ${pressureBase})`
+      : `ƒ = насосов (${pumps}) + отводящих (${s.outletCount}) = ${pressureGatesCalc} шт`,
   )
   const checkValves = fromSurvey(checkValvesCalc, s.checkValvesManual, `ƒ = по клапану на каждый установленный насос (${pumps})`)
 
@@ -1923,6 +2036,77 @@ export function buildKnsValves(ctx: MaterializeContext, s: KnsSurveyParams): Cal
         work(ctx, W.wedgeGateMount, pressureGates.qty, 'ƒ 1 чел.ч на задвижку напорной стороны'),
         work(ctx, W.checkValveMount, checkValves.qty, 'ƒ 1 чел.ч на обратный клапан'),
       ],
+    },
+  ]
+}
+
+/**
+ * C2 — трубопровод взмучивания осадка (замечания 2026-11-27, «Расчёт
+ * напорного трубопровода», п. в; ТТ МВС п. 1.17 — обязателен).
+ *
+ * По одному на каждый напорный трубопровод: отвод от напорного патрубка
+ * насоса до обратного клапана, сбрасывающий часть потока на дно резервуара.
+ */
+export function buildKnsStirring(
+  ctx: MaterializeContext,
+  s: Pick<KnsSurveyParams, 'outletCount' | 'outletDn' | 'stirringPipeline' | 'mvs'>,
+): CalcComponent[] {
+  // Состав — лист КНС ДНС «Пехотная» (строки 390–392, 441): труба 57×3,5
+  // по 5 м, отвод 90° и задвижка DN50 на каждый трубопровод взмучивания.
+  const n = Math.max(0, s.outletCount)
+  const why = `по одному на напорный трубопровод (${n})` + (s.mvs ? ' · ТТ МВС п. 1.17' : '')
+  return [
+    {
+      id: nextId('c'),
+      nodeCode: 'C2',
+      slot: 'stirring',
+      title: 'Трубопровод взмучивания',
+      ...surveyToggled(Boolean(s.stirringPipeline) && n > 0),
+      rows: [
+        makeRow(ctx, { kind: 'МАТЕРИАЛ', category: 'Металлопрокат', name: 'Труба 57х3,5мм 12Х18Н10Т (AISI 304) ГОСТ 9941-81', unit: 'м', qtyCalc: 5 * n, note: `ƒ 5 м × ${n} — ${why}` }),
+        makeRow(ctx, { kind: 'МАТЕРИАЛ', category: 'Детали трубопровода сталь', name: 'Отвод 90-57х5-12Х18Н10Т ГОСТ 17375-2001', unit: 'шт', qtyCalc: n, note: `ƒ 1 × ${n}` }),
+        makeRow(ctx, { kind: 'МАТЕРИАЛ', category: 'Запорная арматура', name: 'Задвижка чугунная клиновая металл/металл DN50 PN10/16 клин бронза', unit: 'шт', qtyCalc: n, note: `ƒ 1 × ${n}` }),
+        work(ctx, STATION_WORKS.wedgeGateMount, n, 'ƒ 1 чел.ч на задвижку взмучивания'),
+      ],
+    },
+  ]
+}
+
+/**
+ * C4 — фланцевые резиновые компенсаторы (гибкие вставки) на напорных
+ * трубопроводах, по одному на каждый (ТТ МВС п. 1.34; лист КНС ДНС
+ * «Пехотная»). В прайсе позиций нет — строки «красные» до ввода цены.
+ */
+export function buildKnsCompensators(
+  ctx: MaterializeContext,
+  s: Pick<KnsSurveyParams, 'outletDn' | 'outletCount' | 'rubberCompensators' | 'mvs'>,
+): CalcComponent[] {
+  // Как в листе КНС ДНС «Пехотная» (строка 448): гибкая вставка на каждом
+  // напорном трубопроводе, DN напорного; монтаж — в «Монтаж Задвижки
+  // клиновой», 1 чел.ч на штуку.
+  const why = s.mvs ? ' · ТТ МВС п. 1.34' : ''
+  const rows: CalcRowNode[] = []
+  if (s.outletCount > 0) {
+    rows.push(
+      makeRow(ctx, {
+        kind: 'МАТЕРИАЛ',
+        category: 'Запорная арматура',
+        name: `Компенсатор резиновый фланцевый (гибкая вставка) DN${s.outletDn} PN10 EPDM`,
+        unit: 'шт',
+        qtyCalc: s.outletCount,
+        note: `ƒ по одному на напорный трубопровод (${s.outletCount})${why}`,
+      }),
+      work(ctx, STATION_WORKS.wedgeGateMount, s.outletCount, 'ƒ 1 чел.ч на компенсатор — как монтаж клиновой задвижки'),
+    )
+  }
+  return [
+    {
+      id: nextId('c'),
+      nodeCode: 'C4',
+      slot: 'compensators',
+      title: 'Компенсаторы резиновые фланцевые',
+      ...surveyToggled(Boolean(s.rubberCompensators) && rows.length > 0),
+      rows,
     },
   ]
 }

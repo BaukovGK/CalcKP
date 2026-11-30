@@ -248,3 +248,27 @@ function row(ws: ExcelJS.Worksheet, at: number): unknown[] {
   const r = ws.getRow(at)
   return [2, 3, 4, 5, 6, 7].map((c) => r.getCell(c).value)
 }
+
+describe('логотип НТТ в шапке КП', () => {
+  const doc = buildKpDocument(input)
+
+  it('docx несёт картинку логотипа', async () => {
+    const body = await renderKpDocx(doc)
+    // В zip-оглавлении .docx есть файл картинки из word/media.
+    expect(body.toString('latin1')).toMatch(/word\/media\/[^"]+\.png/)
+  })
+
+  it('PDF несёт картинку логотипа', async () => {
+    const body = await renderKpPdf(doc)
+    expect(body.toString('latin1')).toContain('/Subtype /Image')
+  })
+
+  it('xlsx: логотип в первой строке, прижат к правому краю (колонки F…G)', async () => {
+    const ws = await sheetOf(doc)
+    const images = ws.getImages()
+    expect(images).toHaveLength(1)
+    const tl = images[0]!.range.tl as { nativeCol: number; nativeRow: number }
+    expect(tl.nativeRow).toBe(0)
+    expect(tl.nativeCol).toBeGreaterThanOrEqual(4)
+  })
+})

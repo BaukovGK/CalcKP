@@ -33,8 +33,9 @@
  *  - Пустой разрыв в 30 строк между подписью и исполнителем не переносится:
  *    в образце он прижимает подвал к низу последней страницы, а при подгонке
  *    по ширине с плавающей высотой это просто дыра.
- *  - Логотипа нет: в образце он картинкой, исходника у нас нет
- *    (`doc/Эталон_КП_разбор.md` §11).
+ *  - Логотип НТТ — картинкой в правом верхнем углу, как в эталоне, но своей
+ *    строкой над заголовком, а не поверх него: заголовок у нас во всю ширину
+ *    (`utils/kp-logo.ts`).
  *
  * @module utils/kp-xlsx
  */
@@ -48,6 +49,7 @@ import {
   type KpLine,
 } from './kp-document'
 import { OUTGOING_LINE, termsItems } from './kp-terms'
+import { KP_LOGO_HEIGHT_PX, KP_LOGO_WIDTH_PX, kpLogoPng } from './kp-logo'
 
 const FONT = 'Calibri'
 const MONEY_FMT = '# ##0.00'
@@ -79,6 +81,23 @@ function wrappedHeight(text: string, charsPerLine: number, slack = 0): number {
 const DOC_CHARS = Math.round(WIDTHS.slice(1).reduce((a, b) => a + b, 0))
 /** Ширина колонки наименования в знаках — по ней считается высота строки позиции. */
 const NAME_CHARS = Math.round(WIDTHS[2] ?? 60)
+
+/** Ширина колонки в px по ширине в знаках (формула Excel для Calibri 11). */
+const colPx = (chars: number) => Math.trunc(chars * 7 + 5)
+
+/**
+ * Дробный индекс колонки (с нуля), с которой начинается картинка шириной
+ * `widthPx`, прижатая к правому краю колонки G.
+ */
+function logoLeftCol(widthPx: number): number {
+  let rest = widthPx
+  for (let c = WIDTHS.length - 1; c >= 0; c--) {
+    const w = colPx(WIDTHS[c] ?? 0)
+    if (rest <= w) return c + (w - rest) / w
+    rest -= w
+  }
+  return 0
+}
 
 export function renderKpXlsxWorkbook(doc: KpDocument): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook()
@@ -126,6 +145,16 @@ export function renderKpXlsxWorkbook(doc: KpDocument): ExcelJS.Workbook {
   }
 
   // ── Шапка ──
+  // Логотип НТТ — в правом верхнем углу, поверх пустой строки нужной высоты
+  // (px → pt: ×0,75). Левый край считается от правого края колонки G.
+  const logoId = wb.addImage({ buffer: kpLogoPng() as unknown as ExcelJS.Buffer, extension: 'png' })
+  ws.getRow(row).height = KP_LOGO_HEIGHT_PX * 0.75 + 6
+  ws.addImage(logoId, {
+    tl: { col: logoLeftCol(KP_LOGO_WIDTH_PX), row: row - 1 },
+    ext: { width: KP_LOGO_WIDTH_PX, height: KP_LOGO_HEIGHT_PX },
+    editAs: 'oneCell',
+  })
+  row += 1
   wide('Коммерческое предложение', { bold: true, size: 18, height: 24 })
   wide(OUTGOING_LINE, { bold: true, size: 12, height: 18 })
   blank()

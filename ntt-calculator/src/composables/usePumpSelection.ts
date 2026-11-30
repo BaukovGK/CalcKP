@@ -1,5 +1,5 @@
 import { computed, ref, watch, type Ref } from 'vue'
-import { toLps } from '@/engines/survey-kns'
+import { STIRRING_FLOW_LPS, toLps } from '@/engines/survey-kns'
 import { tryEvalExpr } from '@/engines/expr'
 import {
   pumpStationApi,
@@ -32,20 +32,36 @@ import type { KnsSurveyForm } from '@/types/survey'
 /** Пауза перед запросом, мс: приток и напор набирают посимвольно. */
 const DEBOUNCE_MS = 400
 
-export function usePumpSelection(form: Ref<KnsSurveyForm>) {
+export function usePumpSelection(form: Ref<KnsSurveyForm>, liftM?: Ref<number>, lossesM?: Ref<number>) {
   const num = (s: string): number | null => tryEvalExpr(s)
 
-  /** Общий приток на станцию в м³/ч — в этих единицах считает сервер. */
+  /**
+   * Подача станции в м³/ч — в этих единицах считает сервер: приток плюс
+   * взмучивание работающих насосов (2,6 л/с на трубопровод, проект ДНС
+   * 165 л/с: 165 + 2 × 2,6 = 170,2 л/с), если взмучивание включено.
+   */
+  const stirringLps = computed(() =>
+    form.value.vzmuch ? STIRRING_FLOW_LPS * Math.max(0, num(form.value.nRab) ?? 0) : 0,
+  )
   const flowM3h = computed<number | null>(() => {
     const raw = num(form.value.rashod)
     if (raw == null || raw <= 0) return null
-    return toLps(raw, form.value.rashodUnit) * 3.6
+    return (toLps(raw, form.value.rashodUnit) + stirringLps.value) * 3.6
   })
 
-  const headM = computed<number | null>(() => {
+  /**
+   * Напор для подбора: «напор на выходе из КНС» из ОЛ плюс подъём от дна до
+   * напорного лотка (`stationLiftM`, замечания 2026-11-27, п. 2).
+   */
+  const headOutM = computed<number | null>(() => {
     const h = num(form.value.napor)
     return h != null && h > 0 ? h : null
   })
+  const lift = computed(() => liftM?.value ?? 0)
+  const losses = computed(() => lossesM?.value ?? 0)
+  const headM = computed<number | null>(() =>
+    headOutM.value == null ? null : Math.round((headOutM.value + lift.value + losses.value) * 100) / 100,
+  )
 
   const workingPumps = computed<number | null>(() => {
     const n = num(form.value.nRab)
@@ -135,6 +151,15 @@ export function usePumpSelection(form: Ref<KnsSurveyForm>) {
     { immediate: true },
   )
 
+  /**
+   * Производительность подобранного насоса при требуемом напоре, м³/ч — от
+   * неё рабочий объём НС. Только пока марка не задана вручную: у ручной марки
+   * кривой здесь нет.
+   */
+  const pumpFlowM3h = computed<number | null>(() =>
+    form.value.marka.trim() === '' ? selection.value?.pumpFlowAtHeadM3h ?? null : null,
+  )
+
   /** Подобранная марка — расчётное значение. */
   const pumpModelCalc = computed<string | null>(() => selection.value?.name ?? null)
 
@@ -169,7 +194,12 @@ export function usePumpSelection(form: Ref<KnsSurveyForm>) {
       return sel.warnings[0]?.message ?? `подходящего насоса нет: ${perPump} м³/ч на насос, напор ${head} м`
     }
 
-    const base = `расчётные: ${perPump} м³/ч на насос · напор ${head} м → ${sel.name}`
+    const liftPart = (lift.value > 0 || losses.value > 0) && headOutM.value != null
+      ? ` (${nf(headOutM.value, 2)} на выходе + ${nf(lift.value, 2)} подъём от уровня отключения до напорного лотка` +
+        (losses.value > 0 ? ` + ${nf(losses.value, 2)} потери в станции` : '') + ')'
+      : ''
+    const stirPart = stirringLps.value > 0 ? ` (с взмучиванием +${nf(stirringLps.value, 1)} л/с)` : ''
+    const base = `расчётные: ${perPump} м³/ч на насос${stirPart} · напор ${head} м${liftPart} → ${sel.name}`
     if (!sel.duty) return `${base} · подобран по диапазонам, кривой у модели нет`
     return (
       `${base} · рабочая точка ${nf(sel.duty.h, 2)} м ` +
@@ -266,6 +296,9 @@ export function usePumpSelection(form: Ref<KnsSurveyForm>) {
   const warnings = computed(() => selection.value?.warnings ?? [])
 
   return {
+    stirringLps,
+    pumpFlowM3h,
+    lift,
     flowM3h,
     headM,
     workingPumps,

@@ -79,6 +79,26 @@
             </label>
             <ToggleYesNo v-model="form.underRoadway" :hint="H.underRoadway" label="Под проезжей частью" stacked class="fld--3" />
             <ToggleYesNo :model-value="form.mvk" :hint="H.mvk" label="По ТТ МВК" stacked class="fld--3" @update:model-value="s.setMvk" />
+            <ToggleYesNo :model-value="form.mvs" :hint="H.mvs" label="По ТТ МВС" stacked class="fld--3" @update:model-value="s.setMvs" />
+          </div>
+          <div v-if="form.mvk" class="ol-grid">
+            <label class="fld fld--3"><span v-hint="H.ploshchadki">Площадок обслуживания</span>
+              <input v-model="form.ploshchadki" class="num" placeholder="1" /></label>
+          </div>
+
+          <div v-if="form.mvs" class="ol-card" data-testid="mvs-requirements">
+            <div class="ol-card-h">Комплектация по ТТ ГУП «Мосводосток»</div>
+            <p class="ol-explain">Корпус не ниже SN 10000 при любой глубине (п. 1.36), верх утеплён на глубину
+              промерзания (1.37). Обязательны: контейнерная решётка (корзина) из нержавеющей стали (1.16),
+              трубопроводы взмучивания по числу напорных (1.17), фланцевые резиновые компенсаторы на
+              наружных подводящих и напорных (1.34), уличный антивандальный ШУ IP65 с плавным пуском (2.8, 2.13),
+              датчики давления после насосов и погружной датчик уровня (3.1).</p>
+            <p class="ol-explain">Глубина — как в проекте ДНС 165 л/с по СП 32.13330.2018 (п. 8.2.15): рабочий объём —
+              5-минутная подача одного насоса в расчётной точке Q/n; над минимальным уровнем — зона поплавков 0,65 м;
+              Нподз округляется до 50 мм. Насос подбирается на приток плюс взмучивание (2,6 л/с на работающий насос)
+              и напор «на выходе» + подъём от уровня отключения + 2 м потерь в станции.
+              Компенсаторов в прайсе нет — их строки «красные» до ввода цены.</p>
+            <p v-for="w in s.mvsNotes.value" :key="w" class="ol-pick ol-pick--warn">{{ w }}</p>
           </div>
 
           <div v-if="form.mvk" class="ol-card" data-testid="mvk-requirements">
@@ -89,9 +109,10 @@
               перфорированном футляре до 0.000, аварийная линия с Рот-гайкой, нержавеющая
               корзина, шиберная задвижка со штоком до 0.000, откидные люки площадки
               из нержавеющей стали и перехватывающее устройство.</p>
-            <p class="ol-explain">Электромагнитный расходомер обязателен при производительности больше 200 м³/сут.
-              Вентиляция, площадка, люки и перехватывающее устройство добавляются комплектами:
-              их состав уточняется по проекту, цена включает изготовление и монтаж.</p>
+            <p class="ol-explain">Электромагнитный расходомер нужен при производительности больше 200 м³/сут — в корпусе
+              или в отдельной камере. Вентиляция, площадка, поручень, люки и перехватывающее устройство считаются
+              материалами и работами, как в листе КНС: металл — по образцу ОЛ3487 на площадку, правится в расчёте.
+              Задвижек напорной стороны — не меньше 5 (1+1) или 7 (2+1).</p>
           </div>
 
           <!-- Труба корпуса: PN/SN вычисляются, не задаются -->
@@ -129,8 +150,13 @@
                        расчётная жёсткость: по ней вес трубы и трудоёмкость. -->
                   <option v-for="o in snOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
                   <!-- Выбранное до правила завода (1250, 2500) видно, пока не сменят. -->
-                  <option v-if="legacySnManual(form.snManual)" :value="form.snManual">{{ snManualLabel(form.snManual, form.mvk) }} (прежний)</option>
+                  <option v-if="legacySnManual(form.snManual)" :value="form.snManual">{{ snManualLabel(form.snManual, form.mvk) }} (вручную)</option>
                 </select>
+              </label>
+              <!-- Своё значение SN — как в листе ОЛ, где жёсткость вводится руками
+                   (ячейка E22); замечания экспертов 2026-11-27. -->
+              <label class="fld fld--3"><span v-hint="H.snOwn">SN вручную, Па</span>
+                <input v-model="snOwn" class="num" placeholder="напр. 8000" />
               </label>
               <!-- Возвышение, исполнение и теплоизоляция живут здесь же: это
                    такие же типовые величины, что PN и SN, и трогают их так же
@@ -153,7 +179,7 @@
                 <input v-model="form.tiGlubina" class="num" :placeholder="String(TI_DEPTH_DEFAULT_MM)" />
               </label>
               <div v-if="legacySnManual(form.snManual)" class="ol-pick ol-pick--warn fld--12">
-                SN {{ snManualLabel(form.snManual, form.mvk) }} выбран раньше, а завод делает корпус из трубы SN {{ snOptions[0]?.label }} или {{ snOptions[1]?.label }} — выберите одну из них.
+                SN {{ form.snManual }} введён вручную: так и пойдёт в марку трубы, а вес погонного метра ищется в справочнике по этой жёсткости — нет её там, строка трубы останется без веса. Типовые ступени завода — SN {{ snOptions[0]?.label }} и {{ snOptions[1]?.label }}.
               </div>
               <button class="ol-reset fld--12" @click="resetPipe">вернуть расчётные параметры</button>
             </div>
@@ -183,7 +209,7 @@
                 </select>
               </div>
             </label>
-            <label class="fld fld--4"><span v-hint="H.napor">Расчётный напор, м</span><input v-model="form.napor" class="num" /></label>
+            <label class="fld fld--4"><span v-hint="H.napor">Расчётный напор на выходе из КНС, м</span><input v-model="form.napor" class="num" /></label>
           </div>
 
           <div class="ol-grid">
@@ -239,13 +265,22 @@
               <span class="ol-pick" :class="{ 'ol-pick--warn': pumpPriceMissing }">{{ pumpPriceHint }}</span>
             </label>
           </div>
+          <!-- Из тех. паспорта насоса — как в листе ОЛ (N47, N50, E58). -->
+          <div class="ol-grid">
+            <label class="fld fld--4"><span v-hint="H.minUroven">Мин. уровень по паспорту, м</span>
+              <input v-model="form.minUroven" class="num" placeholder="0,627" /></label>
+            <label class="fld fld--4"><span v-hint="H.ramaVys">Высота рамы насосов, м</span>
+              <input v-model="form.ramaVys" class="num" placeholder="0,16" /></label>
+            <label class="fld fld--4"><span v-hint="H.atm">ДУ трубной муфты (АТМ), мм</span>
+              <input v-model="form.atm" class="num" :placeholder="p.selection.value?.pump?.nozzleDiameterMm != null ? String(p.selection.value.pump.nozzleDiameterMm) : '—'" /></label>
+          </div>
 
           <!-- Корзина и дробилка — два тумблера: бывает и то, и другое сразу.
                Одним селектом это выражалось значением «обе», которое читалось
                хуже двух тумблеров. Хотя бы одно есть всегда: выключить
                последнее — значит выбрать другое. -->
           <div class="ol-grid ol-grid--mid">
-            <ToggleYesNo v-model="hasBasket" :required="form.mvk" :hint="H.basket" label="Корзина" stacked class="fld--3" />
+            <ToggleYesNo v-model="hasBasket" :required="form.mvk || form.mvs" :hint="H.basket" label="Корзина" stacked class="fld--3" />
             <ToggleYesNo v-model="hasGrinder" :hint="H.grinder" label="Дробилка" stacked class="fld--3" />
             <ToggleYesNo v-model="form.vzryv" :hint="H.vzryv" label="Взрывозащита" stacked class="fld--3" />
           </div>
@@ -312,6 +347,8 @@
                подводящем» нет: задвижка на подводящем есть всегда. -->
           <div class="ol-grid ol-grid--mid">
             <ToggleYesNo v-model="form.emergency" :required="form.mvk" :hint="H.emergency" label="Аварийный трубопровод" stacked class="fld--3" />
+            <ToggleYesNo v-model="form.vzmuch" :required="form.mvs" :hint="H.vzmuch" label="Трубопровод взмучивания" stacked class="fld--3" />
+            <ToggleYesNo v-model="form.kompensatory" :required="form.mvs" :hint="H.kompensatory" label="Резиновые компенсаторы" stacked class="fld--3" />
             <label v-if="form.emergency" class="fld fld--3"><span v-hint="H.muftaGm">Быстросъёмная муфта</span>
               <select v-model="form.muftaGm">
                 <option v-for="gm in COUPLING_SIZES" :key="gm" :value="String(gm)">ГМ{{ gm }}</option>
@@ -375,22 +412,26 @@
                же вертикалям, а не свободным потоком, где «Расходомер» отрывался
                на вторую строку. Поля ШУ идут под своим тумблером. -->
           <div class="ol-grid">
-            <ToggleYesNo v-model="form.shu" :required="form.mvk" :hint="H.shu" label="Шкаф управления" stacked class="fld--3" />
-            <ToggleYesNo v-model="form.datchikiDavl" :required="form.mvk" :hint="H.datchikiDavl" label="Датчики давления" stacked class="fld--3" />
-            <ToggleYesNo v-model="form.datchikiUrov" :required="form.mvk" :hint="H.datchikiUrov" label="Датчики уровня" stacked class="fld--3" />
-            <ToggleYesNo v-model="form.rashodomer" :required="s.mvkFlowMeter.value" :unavailable="s.flowMeterNotNeeded.value" :hint="H.rashodomer" label="Расходомер" stacked class="fld--3" />
+            <ToggleYesNo v-model="form.shu" :required="form.mvk || form.mvs" :hint="H.shu" label="Шкаф управления" stacked class="fld--3" />
+            <ToggleYesNo v-model="form.datchikiDavl" :required="form.mvk || form.mvs" :hint="H.datchikiDavl" label="Датчики давления" stacked class="fld--3" />
+            <ToggleYesNo v-model="form.datchikiUrov" :required="form.mvk || form.mvs" :hint="H.datchikiUrov" label="Датчики уровня" stacked class="fld--3" />
+            <ToggleYesNo v-model="form.rashodomer" :unavailable="s.flowMeterNotNeeded.value" :hint="H.rashodomer" label="Расходомер" stacked class="fld--3" />
           </div>
           <div v-if="form.shu" class="ol-grid">
             <label class="fld fld--3"><span v-hint="H.shuTip">Тип ШУ</span>
               <select v-model="form.shuTip"><option>внутренний</option><option>уличный</option></select>
             </label>
             <label class="fld fld--3"><span v-hint="H.shuPusk">Пуск</span>
-              <select v-model="form.shuPusk" :disabled="form.mvk"><option>стандартный</option><option>плавный</option><option>ЧП</option></select>
+              <select v-model="form.shuPusk" :disabled="form.mvk || form.mvs"><option>стандартный</option><option>плавный</option><option>ЧП</option></select>
             </label>
           </div>
           <!-- Расходомер меняет не только автоматику: под него в напорном узле
                появляются фланцы, поэтому признак виден и здесь, и в патрубках. -->
           <div v-if="s.flowMeterNotNeeded.value" class="ol-explain">Расход меньше 200 м³/сут — расходомер не нужен и исключён из комплектации.</div>
+          <!-- По ТТ МВК расходомер от 200 м³/сут нужен, но не обязательно в
+               корпусе НС: по проекту он может стоять в отдельной камере —
+               поэтому флажок не заблокирован (замечания 2026-11-27). -->
+          <div v-if="s.mvkFlowMeter.value && !form.rashodomer" class="ol-explain">ТТ МВК: расход больше 200 м³/сут — расходомер нужен. Снят флажок — значит, он стоит вне корпуса НС (в отдельной камере) и в расчёт не входит.</div>
           <div v-if="form.rashodomer" class="ol-explain">
             Расходомер: в напорном узле добавятся по два фланца на каждый отводящий патрубок.
           </div>
@@ -504,8 +545,11 @@
         </p>
 
         <div class="ol-live-foot">
-          <div v-if="!s.canCreate.value" class="ol-hint">
+          <div v-if="s.missingRequired.value.length" class="ol-hint">
             Заполните: {{ s.missingRequired.value.join(', ') }}
+          </div>
+          <div v-if="s.depthTooDeep.value" class="ol-hint" data-testid="depth-too-deep">
+            Глубина подземной части {{ fmtInt(s.depthMm.value ?? 0) }} мм больше предельной 14 200 мм — увеличьте DN корпуса.
           </div>
           <!-- У существующего изделия сохранять нечего: расчёт следует за ОЛ
                сам (useSurveySync). Вместо кнопки — итог и путь в расчёт. -->
@@ -565,7 +609,7 @@
 import { apiErrorMessage } from '@/utils/api-error'
 import ThemeToggle from '@/components/ui/ThemeToggle.vue'
 import BugReportButton from '@/components/ui/BugReportButton.vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import BaseModal from '@/components/ui/BaseModal.vue'
 import ToggleYesNo from '@/components/survey/ToggleYesNo.vue'
@@ -636,9 +680,13 @@ const router = useRouter()
 const form = ref<KnsSurveyForm>({ ...makeDefaultKnsSurvey(), ...props.initial })
 /** Сноски полей листа: что поле значит и что меняет в расчёте (hints/survey.ts). */
 const H = { ...COMMON_HINTS, ...KNS_HINTS }
-const s = useKnsSurvey(form)
+// Производительность подобранного насоса: от неё рабочий объём (глубина),
+// а подъём от дна до напорного лотка — в напор подбора насоса.
+const pumpFlowM3h = ref<number | null>(null)
+const s = useKnsSurvey(form, pumpFlowM3h)
 /** Подбор насоса и диаметра напорного — считает сервер (`/api/pump-station`). */
-const p = usePumpSelection(form)
+const p = usePumpSelection(form, s.liftM, s.internalLossesM)
+watch(() => p.pumpFlowM3h.value, (q) => { pumpFlowM3h.value = q }, { immediate: true })
 /**
  * Доставка: корпус едет лёжа, поэтому длина изделия — полная высота КНС
  * (подземная часть + возвышение).
@@ -808,6 +856,11 @@ const PN_LIST = ['0,1', '0,6', '1', '1,6'] as const
 
 /** Ступени ручного SN: по ТТ МВК показываются обозначениями 8000 и 12000. */
 const snOptions = computed(() => snManualOptions(form.value.mvk))
+/** Своё значение SN: пишет то же поле формы, что и список ступеней. */
+const snOwn = computed({
+  get: () => legacySnManual(form.value.snManual) ?? '',
+  set: (v: string) => { form.value.snManual = v.trim() },
+})
 
 /** Типовая глубина теплоизоляции, мм — меняется вручную по флажку. */
 const TI_DEPTH_DEFAULT_MM = 2000
@@ -845,6 +898,10 @@ const liveValues = computed(() => {
   const d = s.depth.value
   return [
     { k: 'Q', v: `${fmt(d.qLps)} л/с`, hint: KNS_DEPTH_HINTS.Q },
+    // Объём — от производительности подобранного насоса (замечания 2026-11-27).
+    ...(s.depthByPump.value && pumpFlowM3h.value != null
+      ? [{ k: 'Qнас', v: `${fmt(pumpFlowM3h.value / 3.6)} л/с`, hint: { title: 'Производительность насоса', text: 'Один подобранный насос при требуемом напоре (точка паспортной кривой). От неё, а не от притока на насос, считаются Vэф и Vмин.' } }]
+      : []),
     { k: 'Vэф', v: `${fmt(d.vEf)} м³`, hint: KNS_DEPTH_HINTS.Vэф },
     { k: 'Vмин', v: `${fmt(d.vMin)} м³`, hint: KNS_DEPTH_HINTS.Vмин },
     { k: 'hраб', v: `${fmt(d.hRab, 3)} м`, hint: KNS_DEPTH_HINTS.hраб },
@@ -1014,6 +1071,8 @@ function surveyPayload() {
       pumpModel: p.pumpModel.value,
       /** Стояк насоса по гидравлике, ⌀ мм — справочно, DN берётся из поля ОЛ. */
       dischargePipeDiameterMm: p.piping.value?.riser.diameterMm ?? null,
+      /** ДУ автоматической трубной муфты: поле ОЛ либо выход подобранного насоса — от него Ø направляющих. */
+      atmDn: tryEvalExpr(form.value.atm ?? '') ?? p.selection.value?.pump?.nozzleDiameterMm ?? null,
     },
     // Доставка: что выбрано и сколько стоит — для КП и отчётов. Расчётная
     // стоимость фиксируется на момент записи: тарифы закупка правит отдельно.
