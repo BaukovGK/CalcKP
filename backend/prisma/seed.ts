@@ -113,7 +113,7 @@ interface EngineeringSeed {
 
 // ─── Пользователи ────────────────────────────────────────────────────────────
 
-type SeedRole = 'ADMIN' | 'MANAGER' | 'ENGINEER' | 'TECHNOLOG' | 'VIEWER'
+type SeedRole = 'ADMIN' | 'MANAGER' | 'ENGINEER' | 'TECHNOLOG' | 'BUYER' | 'VIEWER'
 type SeedUser = { email: string; name: string; position?: string; role: SeedRole; password: string }
 
 /** Минимальная длина пароля — как в приложении (src/utils/password.ts). */
