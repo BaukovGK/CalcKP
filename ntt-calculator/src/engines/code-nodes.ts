@@ -20,12 +20,16 @@ import { buildBasket, buildGrinder } from './basket-grinder'
 import { buildMountingLoops } from './mounting-loops'
 import { buildPumpMounting } from './station-equipment'
 import { buildMvkService, buildMvkVent } from './mvk-equipment'
+import { guidePipeForAtm } from './survey-kns'
 import { computeEmkGeometry, computeKolGeometry } from './survey-emk-kol'
 import {
   buildFasteners,
   buildKnsAutomation,
   buildKnsBottom,
   buildKnsCableEntry,
+  buildKnsCompensators,
+  buildKnsStirring,
+  buildKnsVent,
   buildKnsInletFlange,
   buildKnsInsulation,
   buildKnsNozzles,
@@ -39,6 +43,7 @@ import {
   buildVent,
   KNS_SECTIONS,
   knsBasketOn,
+  knsSlabThicknessMm,
   stationHeightM,
   type CalcComponent,
   type KnsSurveyParams,
@@ -112,7 +117,7 @@ export const BUILTIN_NODES: readonly BuiltinNode[] = [
   kns({ ref: 'kns.shell', codes: ['A1'], title: 'Обечайка корпуса', reads: 'DN, Нподз, PN, SN, ТТ МВК, исполнение корпуса, цена трубы', build: buildKnsShell }),
   kns({ ref: 'kns.bottom', codes: ['A2'], title: 'Днище', reads: 'DN', build: buildKnsBottom }),
   kns({ ref: 'kns.nozzles', codes: ['A5'], title: 'Патрубки подводящие и напорные', reads: 'DN, число и материал труб подводящих и напорных патрубков', build: buildKnsNozzles }),
-  kns({ ref: 'kns.inletFlange', codes: ['A6'], title: 'Фланцевый патрубок под задвижку на подводящем', reads: 'DN и число подводящих', build: buildKnsInletFlange }),
+  kns({ ref: 'kns.inletFlange', codes: ['A6'], title: 'Фланцевый патрубок под задвижку на подводящем', reads: 'DN и число подводящих, ручное число задвижек на подводящем', build: buildKnsInletFlange }),
   kns({ ref: 'kns.cableEntry', codes: ['A7'], title: 'Кабельный ввод', reads: '—', build: (ctx) => buildKnsCableEntry(ctx) }),
   kns({ ref: 'kns.insulation', codes: ['A9'], title: 'Теплоизоляция корпуса', reads: 'DN, теплоизоляция и её глубина', build: buildKnsInsulation }),
   kns({ ref: 'kns.loops', codes: ['A10'], title: 'Монтажные петли', reads: 'DN', build: (ctx, s) => [buildMountingLoops(ctx, s.dn)] }),
@@ -135,7 +140,7 @@ export const BUILTIN_NODES: readonly BuiltinNode[] = [
   }),
   // Лестница — на всю длину трубы корпуса (лист, H122 + H123 = J14).
   kns({ ref: 'kns.ladder', codes: ['B1'], title: 'Лестница', reads: 'Нподз', build: (ctx, s) => buildLadder(ctx, { depthMm: s.depthMm, device: 'KNS' }) }),
-  kns({ ref: 'kns.slab', codes: ['B2', 'B6'], title: 'Перекрытие, рама и анкеры', reads: 'DN, Нподз', build: (ctx, s) => buildSlab(ctx, { dn: s.dn, depthMm: s.depthMm, frame: true }) }),
+  kns({ ref: 'kns.slab', codes: ['B2', 'B6'], title: 'Перекрытие, рама и анкеры', reads: 'DN, Нподз, теплоизоляция', build: (ctx, s) => buildSlab(ctx, { dn: s.dn, depthMm: s.depthMm, frame: true, thicknessMm: knsSlabThicknessMm(s.insulationEnabled) }) }),
   // Крепление и подъём насосов лежат в листе в разделе 3 (строки 189–197).
   kns({
     ref: 'kns.pumpMounting',
@@ -150,13 +155,16 @@ export const BUILTIN_NODES: readonly BuiltinNode[] = [
         liftHeightM: stationHeightM(s),
         pumpsWorking: s.pumpsWorking,
         pumpsReserve: s.pumpsReserve,
+        guidePipe: guidePipeForAtm(s.atmDn),
       }),
   }),
   kns({ ref: 'kns.mvkService', codes: ['B4', 'B7'], title: 'Площадка, откидные люки и перехватывающее устройство МВК', reads: 'ТТ МВК', build: buildMvkService }),
-  kns({ ref: 'kns.vent', codes: ['C1'], title: 'Вентиляция', reads: 'ТТ МВК', build: (ctx, s) => s.mvk ? buildMvkVent(ctx, s) : buildVent(ctx) }),
+  kns({ ref: 'kns.vent', codes: ['C1'], title: 'Вентиляция', reads: 'ТТ МВК, тип НС, DN, Нподз, глубина лотка', build: (ctx, s) => s.mvk ? buildMvkVent(ctx, s) : buildKnsVent(ctx, s) }),
   kns({ ref: 'kns.pressurePipe', codes: ['C2'], title: 'Напорный трубопровод', reads: 'напорные патрубки, насосы, аварийный трубопровод, расходомер', build: buildPressurePipe }),
+  kns({ ref: 'kns.stirring', codes: ['C2'], title: 'Трубопровод взмучивания', reads: 'взмучивание, число и DN напорных, ТТ МВС', build: buildKnsStirring }),
   kns({ ref: 'kns.fasteners', codes: ['C3'], title: 'Крепёжный комплект', reads: 'DN и число напорных патрубков, насосы, расходомер', build: buildFasteners }),
-  kns({ ref: 'kns.valves', codes: ['C4'], title: 'Узел запорной арматуры', reads: 'патрубки, насосы, ручные количества ОЛ', build: buildKnsValves }),
+  kns({ ref: 'kns.valves', codes: ['C4'], title: 'Узел запорной арматуры', reads: 'патрубки, насосы, ручные количества ОЛ, ТТ МВК', build: buildKnsValves }),
+  kns({ ref: 'kns.compensators', codes: ['C4'], title: 'Компенсаторы резиновые фланцевые', reads: 'компенсаторы, подводящие и напорные, ТТ МВС', build: buildKnsCompensators }),
   kns({ ref: 'kns.pumps', codes: ['D1'], title: 'Насосная группа', reads: 'насосы, марка и цена насоса, высота станции', build: buildKnsPumps }),
   kns({ ref: 'kns.automation', codes: ['D2'], title: 'Автоматика: шкаф, датчики, расходомер', reads: 'блок «Автоматика» ОЛ, напорные патрубки, высота станции', build: buildKnsAutomation }),
   kns({ ref: 'kns.service', codes: ['D5'], title: 'Оборудование для обслуживания', reads: 'высота станции', build: buildKnsService }),
@@ -367,9 +375,9 @@ export const BUILTIN_TEMPLATES: Readonly<Record<DeviceType, TemplateBody>> = {
     ['kns.ladder'],
     ['kns.slab', 'kns.pumpMounting', 'kns.mvkService'],
     ['kns.vent'],
-    ['kns.pressurePipe'],
+    ['kns.pressurePipe', 'kns.stirring'],
     ['kns.fasteners'],
-    ['kns.valves', 'kns.pumps', 'kns.automation', 'kns.service'],
+    ['kns.valves', 'kns.compensators', 'kns.pumps', 'kns.automation', 'kns.service'],
   ]),
   EMK: sections(EMK_SECTIONS, [
     ['emk.shell', 'emk.bottoms', 'emk.shaft', 'emk.nozzles', 'emk.insulation', 'emk.loops'],

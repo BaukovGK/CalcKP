@@ -65,8 +65,10 @@
       "kns.mvkService",
       "kns.vent",
       "kns.pressurePipe",
+      "kns.stirring",
       "kns.fasteners",
       "kns.valves",
+      "kns.compensators",
       "kns.pumps",
       "kns.automation",
       "kns.service"

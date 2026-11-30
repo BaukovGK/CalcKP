@@ -93,6 +93,22 @@ export interface DepthInput {
   frameHm?: number
   /** Минимальный уровень жидкости насоса, м. */
   minLevelM?: number
+  /**
+   * Производительность ОДНОГО подобранного насоса при требуемом напоре, л/с
+   * (точка паспортной кривой). Задана — рабочий объём считается от неё, а не
+   * от притока на насос: с запасом по напору насос откачивает больше, чем
+   * приходит (требование экспертов, замечания 2026-11-27, «Подбор корпуса»,
+   * п. в). Пусто — от притока, как прежде.
+   */
+  pumpFlowLps?: number | null
+  /**
+   * Зона работы поплавков над минимальным уровнем, м. По умолчанию 0,3 (лист
+   * ОЛ, константа «+0,3» в hР); по ТТ МВС — 0,65, как в проекте ДНС 165 л/с
+   * (ИМИП-ДУДС24и-П-В0100-ТКР.02.01.03.ДК).
+   */
+  floatZoneM?: number
+  /** Шаг округления Нподз вверх, мм: 100 по листу ОЛ, 50 по проекту ДНС (ТТ МВС). */
+  stepMm?: number
 }
 
 export interface DepthResult {
@@ -108,6 +124,12 @@ export interface DepthResult {
   hR: number
   /** Глубина подземной части, мм. `null`, если не задан лоток. */
   npodzMm: number | null
+  /**
+   * Фактическое число пусков насоса в час при рабочем объёме Vмин:
+   * `Z = Q / (Vмин · 4 · n)` (проверка п. 8.2.15 СП 32.13330.2018, как в
+   * проекте ДНС). Должно быть не больше допустимого по паспорту насоса.
+   */
+  startsPerHour: number
 }
 
 /**
@@ -139,19 +161,72 @@ export function computeDepth(input: DepthInput): DepthResult {
     inletInvertMm,
     frameHm = DEFAULT_FRAME_H_M,
     minLevelM = DEFAULT_MIN_LEVEL_M,
+    pumpFlowLps = null,
+    floatZoneM = FREEBOARD_M,
+    stepMm = 100,
   } = input
 
   const qLps = toLps(flow, flowUnit)
   const n = pumpsWorking > 0 ? pumpsWorking : 1
+  // Расход одного насоса, л/с: подобранного (по кривой) либо доля притока.
+  const perPumpLps = pumpFlowLps != null && pumpFlowLps > 0 ? pumpFlowLps : qLps / n
 
-  const vEf = (qLps * 3.6) / (4 * STARTS_PER_HOUR * n)
-  const vMin = ((qLps * 3.6) / n) * (MIN_CYCLE_MINUTES / 60)
+  const vEf = (perPumpLps * 3.6) / (4 * STARTS_PER_HOUR)
+  const vMin = perPumpLps * 3.6 * (MIN_CYCLE_MINUTES / 60)
   const hRab = dn > 0 ? (4 * vMin) / (Math.PI * (dn / 1000) ** 2) : 0
-  const hR = hRab + FREEBOARD_M + frameHm + minLevelM
+  const hR = hRab + floatZoneM + frameHm + minLevelM
 
-  const npodzMm = inletInvertMm == null ? null : roundUp((inletInvertMm / 1000 + hR) * 1000, -2)
+  const raw = inletInvertMm == null ? null : (inletInvertMm / 1000 + hR) * 1000
+  const npodzMm = raw == null ? null : stepMm === 100 ? roundUp(raw, -2) : Math.ceil(Number((raw / stepMm).toPrecision(12))) * stepMm
+  const startsPerHour = vMin > 0 ? (qLps * 3.6) / (vMin * 4 * n) : 0
 
-  return { qLps, vEf, vMin, hRab, hR, npodzMm }
+  return { qLps, vEf, vMin, hRab, hR, npodzMm, startsPerHour }
+}
+
+/**
+ * Геометрическая высота подъёма внутри НС, м: от уровня отключения насосов
+ * (дно + рама насосов + минимальный уровень по паспорту насоса) до лотка
+ * напорного патрубка — `Нподз/1000 − мин. уровень − рама − лоток напорного/1000`,
+ * не меньше нуля. Это ячейка N49 листа ОЛ «Высота подъёма на выходе из КНС
+ * (геометр. подъём)» и «Hгеом» проекта ДНС 165 л/с.
+ *
+ * Поле ОЛ «Расчётный напор на выходе из КНС» — напор за стенкой станции;
+ * насос дополнительно поднимает жидкость внутри станции, и подбор ведётся
+ * по сумме (замечания эксперта 2026-11-27, п. 2).
+ */
+export function stationLiftM(
+  depthMm: number | null,
+  outletTrayMm: number | null,
+  stopLevelM = DEFAULT_FRAME_H_M + DEFAULT_MIN_LEVEL_M,
+): number {
+  if (depthMm == null || outletTrayMm == null) return 0
+  return Math.max(0, Math.round(depthMm - outletTrayMm - stopLevelM * 1000) / 1000)
+}
+
+/**
+ * Расход через один трубопровод взмучивания, л/с: часть подачи насоса
+ * возвращается на дно резервуара (проект ДНС 165 л/с: DN50, 2,6 л/с при
+ * 1,27 м/с из сопла). Подача станции для подбора насоса — приток плюс
+ * взмучивание работающих насосов: 165 + 2 × 2,6 = 170,2 л/с.
+ */
+export const STIRRING_FLOW_LPS = 2.6
+
+/**
+ * Предельная глубина подземной части насосной станции, мм (данные завода
+ * 2026-11-28). Глубже — расчёт из ОЛ не создаётся.
+ */
+export const KNS_MAX_DEPTH_MM = 14200
+
+/**
+ * Направляющие насосов по ДУ автоматической трубной муфты (выхода насоса) —
+ * как в образцах листа КНС: ДУ до 150 — труба 48×3 (ОЛ3487, ОЛ3462,
+ * «Бирюлевская»), ДУ 200 — 50×4 (ОЛ3429), ДУ 250 и больше — 60×3 (ДНС
+ * «Пехотная», ОЛ3460). ДУ неизвестен — 48×3, как у большинства образцов.
+ */
+export function guidePipeForAtm(atmDn: number | null | undefined): { category: 'Металлопрокат'; name: string; unit: 'м'; size: string } {
+  if (atmDn != null && atmDn >= 250) return { category: 'Металлопрокат', name: 'Труба 60х3,0мм 12Х18Н10Т (AISI 304) ГОСТ 9941-81', unit: 'м', size: '60×3' }
+  if (atmDn != null && atmDn >= 200) return { category: 'Металлопрокат', name: 'Труба 50х4мм 12Х18Н10Т (AISI 304) ГОСТ 9941-81', unit: 'м', size: '50×4' }
+  return { category: 'Металлопрокат', name: 'Труба 48х3,0 ГОСТ 9941-81 ст 12Х18Н10Т (AISI 321) (бесшовная холоднодеформированная) ГОСТ 9941-81', unit: 'м', size: '48×3' }
 }
 
 // ─── PN / SN ─────────────────────────────────────────────────────────────────
@@ -325,8 +400,44 @@ export function pressureGateValveCount(
   pumpsWorking: number,
   pumpsReserve: number,
   outletCount: number,
+  opts: { mvk?: boolean } = {},
 ): number {
-  return pumpsWorking + pumpsReserve + outletCount
+  const base = pumpsWorking + pumpsReserve + outletCount
+  return opts.mvk ? Math.max(base, mvkPressureGateMin(pumpsWorking)) : base
+}
+
+/**
+ * Минимум задвижек на напорном трубопроводе внутри НС по ТТ АО «Мосводоканал»
+ * (замечания эксперта 2026-11-27, п. 3): 5 — при схеме «1 рабочий + 1
+ * резервный», 7 — при «2 рабочих + 1 резервный».
+ *
+ * Число — задвижки НАПОРНОЙ стороны без аварийной линии и без подводящей:
+ * так «Количество задвижек» (ячейка I46 ОЛ) заполнено в материальных
+ * расчётах. При 2+1 и двух напорных там 7 = 3 на стояках насосов + 2 на
+ * напорных патрубках + 2 на коллекторе (ОЛ3429, ОЛ3460, ДНС «Пехотная»); при
+ * 1+1 — 5 = 2 + 2 + 1 (ОЛ3462, «Бирюлевская»). Недостающие до минимума — это
+ * задвижки коллектора, они добавляются к задвижкам напорной стороны.
+ */
+export function mvkPressureGateMin(pumpsWorking: number): number {
+  return pumpsWorking >= 2 ? 7 : 5
+}
+
+/**
+ * DN аварийного трубопровода: равен напорному, но не больше DN Рот-гайки
+ * (быстросъёмной муфты ГМ) — замечания эксперта 2026-11-27, «Расчёт
+ * напорного трубопровода», п. а. Задвижка, обратный клапан и фланцы аварийной
+ * линии подбираются по этому DN.
+ */
+export function emergencyLineDn(outletDn: number, couplingGm: number): number {
+  return couplingGm > 0 ? Math.min(outletDn, couplingGm) : outletDn
+}
+
+/** Рот-гайки по ТТ МВК: только Ду80 и Ду150. */
+export const MVK_COUPLING_GM = [80, 150] as const
+
+/** Рот-гайка по ТТ МВК: ближайшая допустимая не меньше заданной (80 или 150). */
+export function mvkCouplingGm(gm: number | null | undefined): number {
+  return gm != null && gm <= 80 ? 80 : 150
 }
 
 /**

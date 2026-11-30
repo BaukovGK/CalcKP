@@ -18,6 +18,7 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  ImageRun,
   Packer,
   Paragraph,
   Table,
@@ -38,6 +39,7 @@ import {
   type KpLine,
 } from './kp-document'
 import { OUTGOING_LINE, termsItems } from './kp-terms'
+import { KP_LOGO_HEIGHT_PX, KP_LOGO_WIDTH_PX, kpLogoPng } from './kp-logo'
 
 const FONT = 'Times New Roman'
 /** Размеры docx — в полуточках: 20 = 10 пт. */
@@ -168,6 +170,19 @@ function signatureBlock(doc: KpDocument): Table {
 /** Собрать .docx и вернуть его байтами. */
 export async function renderKpDocx(doc: KpDocument): Promise<Buffer> {
   const children: Array<Paragraph | Table> = [
+    // Логотип НТТ — первым блоком, в правом верхнем углу, как в эталоне.
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      spacing: { after: 120 },
+      children: [
+        new ImageRun({
+          type: 'png',
+          data: kpLogoPng(),
+          transformation: { width: KP_LOGO_WIDTH_PX, height: KP_LOGO_HEIGHT_PX },
+          altText: { name: 'Логотип НТТ', description: 'Новые трубные технологии', title: 'НТТ' },
+        }),
+      ],
+    }),
     para('Коммерческое предложение', { bold: true, size: SIZE.head, spacingAfter: 80 }),
     para(OUTGOING_LINE, {
       bold: true,
