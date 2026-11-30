@@ -55,7 +55,7 @@ export const STATION_ITEMS = {
   frameRebar: { category: 'Металлопрокат', name: 'Арматура 20-А-I Ст3пс ГОСТ 5781-82 гладкая (А240)', unit: 'м' },
   frameAngleEmk: { category: 'Металлопрокат', name: 'Уголок 63х63х6мм ст3пс ГОСТ8509-93', unit: 'м' },
 
-  liftChainKns: { category: 'Грузоподъем', name: 'Цепь короткозвенная сварная 5 мм DIN 766 А2/А4', unit: 'м' },
+  liftChainKns: { category: 'Грузоподъем', name: 'Цепь длиннозвенная DIN 763 5мм сталь А2 5х35', unit: 'м' },
   liftShackleKns: { category: 'Грузоподъем', name: 'Скоба такелажная прямая М6', unit: 'шт' },
   liftRingKns: { category: 'Грузоподъем', name: 'Кольцо сварное полированное АРТ 8229 А4 10Х60', unit: 'шт' },
   liftChainEmk: { category: 'Грузоподъем', name: 'Цепь короткозвенная сварная 6 мм DIN 766 А2/А4', unit: 'м' },
@@ -191,6 +191,11 @@ export interface PumpMountingParams {
   liftHeightM: number
   pumpsWorking: number
   pumpsReserve: number
+  /**
+   * Труба направляющих КНС по ДУ автоматической трубной муфты
+   * (`guidePipeForAtm`, `survey-kns.ts`). Пусто — позиция по умолчанию.
+   */
+  guidePipe?: Item & { size?: string }
 }
 
 /**
@@ -221,9 +226,10 @@ export function buildPumpMounting(ctx: MaterializeContext, p: PumpMountingParams
     rows: [
       material(
         ctx,
-        kns ? I.guidePipeKns : I.guidePipeEmk,
+        kns ? (p.guidePipe ? { category: p.guidePipe.category, name: p.guidePipe.name, unit: p.guidePipe.unit } : I.guidePipeKns) : I.guidePipeEmk,
         guideM,
-        `ƒ ${guideBase} × насосов ${pumps} × 2 нитки = ${fmt(guideM)} м · Ø из паспорта насоса`,
+        `ƒ ${guideBase} × насосов ${pumps} × 2 нитки = ${fmt(guideM)} м · ` +
+          (p.guidePipe?.size ? `Ø ${p.guidePipe.size} по ДУ автоматической трубной муфты` : 'Ø из паспорта насоса'),
       ),
       material(ctx, I.frameChannel, null, 'Рама насосов — по компоновке; в образце эталона 5 м'),
       kns

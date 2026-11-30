@@ -69,7 +69,7 @@
  * @module utils/pump-selection
  */
 
-import { interpolateCurve, type CurvePoint, type DutyPoint } from './pump-curve'
+import { flowAtHead, interpolateCurve, type CurvePoint, type DutyPoint } from './pump-curve'
 
 /**
  * Минимальный запас по напору над требуемым, м (требование завода).
@@ -225,6 +225,14 @@ export interface PumpSelectionResult {
   flowPerPumpM3h: number
   /** Требуемый напор, м — повторён для наглядности рабочей точки. */
   requiredHeadM: number
+  /**
+   * Производительность выбранного насоса при требуемом напоре, м³/ч: точка
+   * его паспортной кривой на высоте `requiredHeadM`. С запасом по напору
+   * насос качает больше, чем `flowPerPumpM3h`, и рабочий объём НС эксперты
+   * считают именно от неё (замечания 2026-11-27, «Подбор корпуса», п. в).
+   * `null` — насоса нет или у модели нет кривой.
+   */
+  pumpFlowAtHeadM3h: number | null
   /** Окно запаса по напору, применённое при отборе, м. */
   headMarginBandM: { min: number; max: number }
   /**
@@ -291,7 +299,7 @@ export function selectPump(
   const headMarginBandM = { min: minHeadMarginM, max: maxHeadMarginM }
   const empty = (): PumpSelectionResult => ({
     name: null, pump: null, duty: null, headMarginM: null,
-    flowPerPumpM3h, requiredHeadM: headM, headMarginBandM,
+    flowPerPumpM3h, requiredHeadM: headM, pumpFlowAtHeadM3h: null, headMarginBandM,
     candidates: [], alternatives: [], belowMargin: [], warnings,
   })
 
@@ -441,6 +449,8 @@ export function selectPump(
     headMarginM: best.headMarginM,
     flowPerPumpM3h,
     requiredHeadM: headM,
+    pumpFlowAtHeadM3h:
+      best.byCurve && best.pump.curve ? flowAtHead(best.pump.curve, headM) ?? flowPerPumpM3h : null,
     headMarginBandM,
     candidates,
     alternatives: candidates.slice(1),

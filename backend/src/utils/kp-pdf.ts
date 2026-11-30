@@ -28,6 +28,7 @@ import {
   type KpLine,
 } from './kp-document'
 import { OUTGOING_LINE, termsItems } from './kp-terms'
+import { KP_LOGO_PNG_BASE64, KP_LOGO_WIDTH_PT } from './kp-logo'
 
 /** Дескрипторы начертаний: pdfkit принимает шрифт как Buffer. */
 interface FontFaces {
@@ -146,6 +147,13 @@ export function renderKpPdf(doc: KpDocument): Promise<Buffer> {
   const { signature } = doc
 
   const content: Content[] = [
+    // Логотип НТТ — первым блоком, в правом верхнем углу, как в эталоне.
+    {
+      image: `data:image/png;base64,${KP_LOGO_PNG_BASE64}`,
+      width: KP_LOGO_WIDTH_PT,
+      alignment: 'right',
+      margin: [0, 0, 0, 10],
+    },
     { text: 'Коммерческое предложение', fontSize: 16, bold: true, margin: [0, 0, 0, 4] },
     {
       text: OUTGOING_LINE,

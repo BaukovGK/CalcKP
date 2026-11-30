@@ -12,7 +12,7 @@ import { buildProductDraft } from '../../../backend/src/utils/kp-kit'
 const ctx: MaterializeContext = { priceOf: () => null, pipeWeightOf: () => 100, nozzleNormOf: () => null, priceListVersion: 1 }
 
 function station(capacity = 201, pumpsWorking = 2) {
-  const params = { ...SAMPLE_SURVEYS.KNS, mvk: true, dn: pumpsWorking === 1 ? 2500 : 2800, capacityM3day: capacity, pumpsWorking }
+  const params = { ...SAMPLE_SURVEYS.KNS, mvk: true, dn: pumpsWorking === 1 ? 2500 : 2800, capacityM3day: capacity, pumpsWorking, hasFlowMeter: capacity > 200 }
   const tree = materializeKns(ctx, params)
   const form = { ...makeDefaultKnsSurvey(), mvk: true, dn: String(params.dn), nRab: String(pumpsWorking), nRez: '1',
     rashod: String(capacity), rashodUnit: 'm3/day', shu: true, shuPusk: 'плавный', emergency: true,
@@ -74,7 +74,10 @@ describe('СТО МВК: ОЛ, состав расчёта, КП и сервер
     form.value.mvk = true
     await nextTick()
     expect(form.value).toMatchObject({ dn: '2500', shu: true, shuPusk: 'плавный', emergency: true,
-      datchikiDavl: true, datchikiUrov: true, drobilka: 'обе', rashodomer: true, zadvManual: '' })
+      datchikiDavl: true, datchikiUrov: true, drobilka: 'обе', zadvManual: '' })
+    // Расходомер по ТТ МВК не навязывается: он может стоять в отдельной камере
+    // (замечания экспертов 2026-11-27) — выбор инженера сохраняется.
+    expect(form.value.rashodomer).toBe(false)
     form.value.nRab = '2'
     await nextTick()
     expect(form.value.dn).toBe('2800')
@@ -93,7 +96,7 @@ describe('СТО МВК: ОЛ, состав расчёта, КП и сервер
     const s = useKnsSurvey(form)
     s.setMvk(true)
     expect(form.value).toMatchObject({ mvk: true, dn: '2800', shu: true, shuPusk: 'плавный',
-      emergency: true, datchikiDavl: true, datchikiUrov: true, rashodomer: true, drobilka: 'обе' })
+      emergency: true, datchikiDavl: true, datchikiUrov: true, rashodomer: false, drobilka: 'обе' })
   })
 
   it.each([200, 200.001])('смена единиц сохраняет проверку точного порога %s', async (capacity) => {
@@ -103,7 +106,8 @@ describe('СТО МВК: ОЛ, состав расчёта, КП и сервер
       Object.assign(form.value, { rashodUnit: unit })
       await nextTick()
       expect(s.mvkFlowMeter.value).toBe(capacity > 200)
-      expect(form.value.rashodomer).toBe(capacity > 200)
+      // Флажок не трогается: по ТТ МВК прибор может стоять вне корпуса.
+      expect(form.value.rashodomer).toBe(false)
       // Повторное открытие округлённого ОЛ сохраняет обязательность.
       const reopened = useKnsSurvey(ref({ ...form.value }))
       expect(reopened.mvkFlowMeter.value).toBe(capacity > 200)
@@ -121,7 +125,7 @@ describe('СТО МВК: ОЛ, состав расчёта, КП и сервер
 
   it('нулевое ручное количество обязательной строки блокирует выпуск', () => {
     const saved = station()
-    const ventilation = flattenRows(saved.tree).find((r) => r.name.startsWith('Приточно-вытяжная'))!
+    const ventilation = flattenRows(saved.tree).find((r) => r.name.startsWith('Вентилятор осевой'))!
     ventilation.qtyManual = '0'
     expect(mvkIssues('KNS', saved).join(' ')).toContain('механическая вентиляция')
   })
@@ -129,7 +133,7 @@ describe('СТО МВК: ОЛ, состав расчёта, КП и сервер
   it('обязательные узлы достраиваются в шаблоне технолога', () => {
     const custom = { deviceType: 'KNS' as const, version: 5, body: { sections: [{ title: 'Корпус', nodes: [{ kind: 'builtin' as const, ref: 'kns.shell' }] }] } }
     const saved = station()
-    saved.tree = materializeKns({ ...ctx, templateOf: () => custom }, { ...SAMPLE_SURVEYS.KNS, mvk: true, dn: 2800, capacityM3day: 201 })
+    saved.tree = materializeKns({ ...ctx, templateOf: () => custom }, { ...SAMPLE_SURVEYS.KNS, mvk: true, dn: 2800, capacityM3day: 201, hasFlowMeter: true })
     expect(mvkIssues('KNS', saved)).toEqual([])
     expect(custom.body.sections).toHaveLength(1)
     expect(saved.tree.templateVersion).toBe(5)
@@ -154,10 +158,50 @@ describe('СТО МВК: ОЛ, состав расчёта, КП и сервер
   it('высота вне ряда кабелей сохраняет требование общепромышленного датчика', () => {
     const saved = station()
     saved.derived.npodzMm = 25000
-    saved.tree = materializeKns(ctx, { ...SAMPLE_SURVEYS.KNS, mvk: true, dn: 2800, depthMm: 25000, capacityM3day: 201 })
+    saved.tree = materializeKns(ctx, { ...SAMPLE_SURVEYS.KNS, mvk: true, dn: 2800, depthMm: 25000, capacityM3day: 201, hasFlowMeter: true })
     expect(mvkIssues('KNS', saved)).toEqual([])
     const pressure = flattenRows(saved.tree).find((r) => r.name.startsWith('Датчик давления'))!
     expect(pressure.priceCatalog).toBeNull()
     expect(pressure.name).toContain('общепромышленного применения')
+  })
+})
+
+describe('замечания экспертов 2026-11-27: ТТ МВК', () => {
+  it('расходомер снимается флажком: в расчёте его нет, выпуск не блокируется', () => {
+    const saved = station(201)
+    saved.form.rashodomer = false
+    saved.tree = materializeKns(ctx, { ...SAMPLE_SURVEYS.KNS, mvk: true, dn: 2800, capacityM3day: 201, hasFlowMeter: false })
+    const meter = saved.tree.sections.flatMap((s) => s.components).find((c) => c.slot === 'kns.automation#3')!
+    expect(meter.enabled).toBe(false)
+    expect(mvkIssues('KNS', saved)).toEqual([])
+  })
+
+  it('DN, поднятый правилом МВК, следует за минимумом и вниз: 2+1 → 1+1 = 2800 → 2500', async () => {
+    const form = ref({ ...makeDefaultKnsSurvey(), mvk: true, dn: '2000', nRab: '2' })
+    useKnsSurvey(form)
+    await nextTick()
+    expect(form.value.dn).toBe('2800')
+    form.value.nRab = '1'
+    await nextTick()
+    await nextTick()
+    expect(form.value.dn).toBe('2500')
+  })
+
+  it('DN, выбранный руками выше минимума, не трогается', async () => {
+    const form = ref({ ...makeDefaultKnsSurvey(), mvk: true, dn: '3000', nRab: '2' })
+    useKnsSurvey(form)
+    form.value.nRab = '1'
+    await nextTick()
+    expect(form.value.dn).toBe('3000')
+  })
+
+  it('Рот-гайка по ТТ МВК — только ГМ80 или ГМ150', async () => {
+    const form = ref({ ...makeDefaultKnsSurvey(), mvk: true, muftaGm: '100' })
+    useKnsSurvey(form)
+    await nextTick()
+    expect(form.value.muftaGm).toBe('150')
+    form.value.muftaGm = '50'
+    await nextTick()
+    expect(form.value.muftaGm).toBe('80')
   })
 })

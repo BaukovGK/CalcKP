@@ -74,7 +74,7 @@ export const BASKET_GRINDER_ITEMS = {
    * 5Х30; оно и берётся, строка помечается «уточните».
    */
   basketRing: { category: 'Грузоподъем', name: 'Кольцо сварное полированное АРТ 8229 А4 5Х30', unit: 'шт' },
-  basketChain: { category: 'Грузоподъем', name: 'Цепь короткозвенная сварная 3 мм DIN 766 А2/А4', unit: 'м' },
+  basketChain: { category: 'Грузоподъем', name: 'Цепь длиннозвенная DIN 763 3мм сталь А2 3х26', unit: 'м' },
   basketShackle: { category: 'Грузоподъем', name: 'Скоба такелажная прямая М6', unit: 'шт' },
   roundBar: { category: 'Металлопрокат', name: 'Круг 5 мм 12Х18Н10Т ГОСТ 5949-75', unit: 'м' },
   carabiner: { category: 'Грузоподъем', name: 'Карабин винтовой 5 мм нерж. А4 ART 8253', unit: 'шт' },
@@ -82,7 +82,7 @@ export const BASKET_GRINDER_ITEMS = {
   grinderAngle: { category: 'Металлопрокат', name: 'Уголок 50х50х5мм 12Х18Н10Т (AISI304) ГОСТ 8509-93', unit: 'м' },
   grinderFramePipe: { category: 'Металлопрокат', name: 'Труба 60х30х2мм 12Х18Н10Т ГОСТ 8639-82', unit: 'м' },
   grinderRing: { category: 'Грузоподъем', name: 'Кольцо сварное полированное АРТ 8229 А4 10Х60', unit: 'шт' },
-  grinderChain: { category: 'Грузоподъем', name: 'Цепь короткозвенная сварная 5 мм DIN 766 А2/А4', unit: 'м' },
+  grinderChain: { category: 'Грузоподъем', name: 'Цепь длиннозвенная DIN 763 5мм сталь А2 5х35', unit: 'м' },
 } as const satisfies Record<string, Item>
 
 /** Работы узлов — тоже позиции прайса (категория «Собственное производство»). */

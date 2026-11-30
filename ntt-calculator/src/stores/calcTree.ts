@@ -489,6 +489,12 @@ export const useCalcTreeStore = defineStore('calcTree', () => {
       pumpModel: typeof derived.pumpModel === 'string' ? derived.pumpModel : null,
       // Влияет только на обозначение жёсткости в марке трубы (8000/12000).
       mvk: Boolean(kns.mvk),
+      mvs: Boolean(kns.mvs),
+      nsType: typeof kns.tipNs === 'string' ? kns.tipNs : null,
+      platformCount: tryEvalExpr(String(kns.ploshchadki ?? '')) ?? undefined,
+      atmDn: tryEvalExpr(String(kns.atm ?? '')) ?? dNum('atmDn'),
+      stirringPipeline: Boolean(kns.vzmuch),
+      rubberCompensators: Boolean(kns.kompensatory),
       capacityM3day: dNum('capacityM3day') ?? (flow == null ? undefined : Number((toLps(flow, (kns.rashodUnit || 'l/s') as FlowUnit) * 86.4).toPrecision(12))),
       inletDn: n(kns.podvDn),
       inletCount: n(kns.podvKol),

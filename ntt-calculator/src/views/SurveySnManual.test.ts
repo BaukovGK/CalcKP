@@ -78,8 +78,11 @@ describe.each(VIEWS)('ОЛ $label: ручной SN', ({ view, deviceType, initia
     const wrapper = mountSurvey(view as Component, deviceType, { ...initial, snManual: '2500' })
     const select = snSelect(wrapper)
     expect(select.value).toBe('2500')
-    expect(select.selectedOptions[0]?.text).toBe('2500 (прежний)')
-    expect(wrapper.text()).toContain('SN 2500 выбран раньше, а завод делает корпус из трубы SN 5000 или 10000')
+    // У КНС жёсткость вводится вручную, как в листе ОЛ (E22) — замечания
+    // экспертов 2026-11-27; у ёмкости и колодца — по-прежнему ступени завода.
+    const kns = deviceType === 'KNS'
+    expect(select.selectedOptions[0]?.text).toBe(kns ? '2500 (вручную)' : '2500 (прежний)')
+    expect(wrapper.text()).toContain(kns ? 'SN 2500 введён вручную' : 'SN 2500 выбран раньше, а завод делает корпус из трубы SN 5000 или 10000')
     wrapper.unmount()
   })
 })
@@ -108,7 +111,7 @@ describe('ОЛ КНС: ручной SN по ТТ МВК', () => {
 
   it('предупреждение о прежнем выборе — тоже в обозначениях', () => {
     const wrapper = mountSurvey(SurveyKnsView, 'KNS', { mvk: true, snManual: '2500' })
-    expect(wrapper.text()).toContain('SN 2500 выбран раньше, а завод делает корпус из трубы SN 8000 или 12000')
+    expect(wrapper.text()).toContain('SN 2500 введён вручную')
     wrapper.unmount()
   })
 })
@@ -129,7 +132,10 @@ describe('ОЛ КНС: дополнительные параметры и обя
     const start = w.findAll('label').find((l) => l.text().startsWith('Пуск'))!.find('select')
     expect((start.element as HTMLSelectElement).value).toBe('плавный')
     expect(start.attributes('disabled')).toBeDefined()
-    expect(toggle('Расходомер').findAll('button')[capacity > 200 ? 0 : 1]!.classes()).toContain('on')
+    // Расходомер по ТТ МВК не навязывается (может стоять в отдельной камере,
+    // замечания 2026-11-27): флажок остаётся, каким был, и не блокируется.
+    expect(toggle('Расходомер').findAll('button')[1]!.classes()).toContain('on')
+    if (capacity > 200) expect(toggle('Расходомер').findAll('button')[0]!.attributes('disabled')).toBeUndefined()
     await toggle('По ТТ МВК').findAll('button')[1]!.trigger('click')
     expect(toggle('Шкаф управления').findAll('button')[1]!.attributes('disabled')).toBeUndefined()
     w.unmount()

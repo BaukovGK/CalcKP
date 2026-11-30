@@ -81,6 +81,11 @@ export interface KnsSurveyForm extends SurveyCommonForm {
 
   underRoadway: boolean
   mvk: boolean
+  /**
+   * Расчёт по ТТ ГУП «Мосводосток» (`engines/mvs.ts`). С ТТ МВК
+   * взаимоисключающий: включение одного снимает другой.
+   */
+  mvs: boolean
   insulation: boolean
   tiGlubina: string
   /**
@@ -122,6 +127,16 @@ export interface KnsSurveyForm extends SurveyCommonForm {
 
   /** Аварийный трубопровод. */
   emergency: boolean
+  /**
+   * Трубопровод взмучивания осадка — по одному на напорный трубопровод
+   * (замечания 2026-11-27; по ТТ МВС обязателен, п. 1.17).
+   */
+  vzmuch: boolean
+  /**
+   * Фланцевые резиновые компенсаторы на наружных подводящих и напорных
+   * трубопроводах (по ТТ МВС обязательны, п. 1.34).
+   */
+  kompensatory: boolean
   /**
    * Размер быстросъёмной муфты аварийной линии, ГМ.
    *
@@ -170,6 +185,20 @@ export interface KnsSurveyForm extends SurveyCommonForm {
 
   /** Ручной ввод Нподз: пусто — берётся расчётная. */
   npodzManual: string
+  /**
+   * Высота рамы насосов, м, и минимальный уровень жидкости для работы
+   * насоса из его тех. паспорта, м (лист ОЛ, ячейки N50 и N47 — вводятся
+   * вручную). Пусто — 0,16 и 0,627 (насос ОЛ3487).
+   */
+  ramaVys: string
+  minUroven: string
+  /**
+   * ДУ автоматической трубной муфты из тех. паспорта насоса, мм (лист ОЛ,
+   * E58). Пусто — ДУ выхода подобранного насоса. От него Ø направляющих.
+   */
+  atm: string
+  /** Площадок обслуживания по ТТ МВК, шт. Пусто — одна. */
+  ploshchadki: string
 
   // ── Доставка (composables/useDelivery.ts, engines/delivery.ts) ──
   /** id маршрута в тарифах доставки; пусто — город не выбран. */
@@ -208,6 +237,7 @@ export function makeDefaultKnsSurvey(): KnsSurveyForm {
     pipeManual: false,
     underRoadway: false,
     mvk: true,
+    mvs: false,
     insulation: true,
     tiGlubina: '2000',
     tiManual: false,
@@ -224,6 +254,12 @@ export function makeDefaultKnsSurvey(): KnsSurveyForm {
     napLotok: '1800',
     muftaGm: '150',
     emergency: false,
+    vzmuch: false,
+    kompensatory: false,
+    ramaVys: '',
+    minUroven: '',
+    atm: '',
+    ploshchadki: '',
     zadvManual: '',
     kranManual: '',
     klapanManual: '',
